@@ -97,3 +97,37 @@ Before the fix, the performance test detected 352 executed queries for 200 leads
 After the fix, the same scenario required only 2 queries, including authentication.
 
 All 13 tests passed under `TZ=UTC`, including the three new regression tests.
+
+## Bug 4 – Sales Manager Can Access Accounts Team Leads
+
+### Symptom
+A Sales team manager could view leads belonging to the Accounts team.
+
+### Root Cause
+There were two authorization problems:
+
+1. In `server/lib/access.js`, `leadScope()` treated managers and admins identically, returning `1 = 1` and allowing managers to access leads from every team.
+2. The individual lead endpoints `GET /api/leads/:id` and `POST /api/leads/:id/notes` did not apply `leadScope()`. Therefore, users could bypass list restrictions by requesting a lead directly using its ID.
+
+### Fix
+Updated `leadScope()` to enforce role-based access:
+- Admins can access all leads.
+- Managers can access all leads belonging to their own team.
+- Members can access leads in their team that are assigned to them or unassigned.
+
+Applied the same authorization scope to individual lead reads and note creation. Unauthorized requests return `404 Lead not found`, and notes are not inserted.
+
+### Regression Tests
+Added `test/access.test.js` to verify:
+- Sales and Accounts managers can only access their respective teams.
+- Admin access remains unrestricted.
+- Cross-team lead reads and note creation are blocked.
+- Members cannot access another member's assigned leads.
+- Authorized users retain legitimate access.
+- Missing or invalid user IDs return 401.
+- Unauthorized note requests do not insert database records.
+
+### Verification
+Before the fix, 3 authorization tests failed.
+
+After the fix, all 19 tests passed under `TZ=UTC`, including all six authorization tests.
