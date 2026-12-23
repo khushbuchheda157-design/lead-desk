@@ -62,3 +62,38 @@ All 10 tests passed under `TZ=UTC`:
 - 3 new statistics regression tests.
 
 All three new regression tests failed before the fix and passed after implementation.
+
+## Bug 3 – Leads List Becomes Slow with Hundreds of Records
+
+### Symptom
+The leads list becomes noticeably slow when displaying a few hundred leads, especially in the production environment.
+
+### Root Cause
+The `GET /api/leads` endpoint in `server/app.js` had an N+1 query problem.
+
+After fetching the leads, the application looped through every lead and executed additional SQL queries to retrieve the owner's name and count the lead's notes.
+
+For 400 leads, this resulted in 669 sequential database queries, including authentication, instead of a constant number of queries.
+
+This was particularly slow in production because the hosted database has approximately 10 ms of latency per query round trip.
+
+### Fix
+Replaced the individual queries inside the JavaScript loop with a single SQL query using:
+- `LEFT JOIN` to retrieve owner names.
+- A grouped subquery to calculate note counts.
+- `COALESCE` to return zero when a lead has no notes.
+
+Existing access restrictions and descending creation-date sorting were preserved.
+
+### Regression Tests
+Added `test/leads-list-performance.test.js` to verify:
+- Query execution count remains constant with 200+ leads.
+- Response fields, owner names, note counts and sorting remain correct.
+- Existing member access restrictions are preserved.
+
+### Verification
+Before the fix, the performance test detected 352 executed queries for 200 leads.
+
+After the fix, the same scenario required only 2 queries, including authentication.
+
+All 13 tests passed under `TZ=UTC`, including the three new regression tests.
