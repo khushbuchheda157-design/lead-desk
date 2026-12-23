@@ -27,3 +27,38 @@ Added `test/digest.test.js` to verify:
 
 ### Verification
 All 7 tests passed under the UTC timezone, including the 3 new digest tests and 4 existing tests.
+
+## Bug 2 – Leads Today Counter Resets Incorrectly in Production
+
+### Symptom
+The dashboard's "Leads today" counter sometimes resets to zero or displays inconsistent values on the live site, even though it works locally.
+
+### Root Cause
+In `server/app.js`, the counter was maintained using JavaScript in-memory variables (`leadsToday` and `counterDay`).
+
+This worked with a single local Node.js server, but AWS Lambda can run multiple independent instances. Each instance has separate memory, and its variables are reset when the instance restarts. Consequently, different requests could return different counter values.
+
+The original implementation also used the server's local timezone to determine the day.
+
+### Fix
+Removed the in-memory counter and changed `GET /api/stats` to calculate the count directly from SQLite using `SELECT COUNT(*)`.
+
+The query uses explicit IST (+05:30) boundaries and a half-open date range:
+
+`created_at >= start AND created_at < nextDayStart`
+
+This ensures all instances calculate the same count using the shared database and automatically handles midnight rollover.
+
+### Regression Tests
+Added `test/stats.test.js` to verify:
+- The counter remains consistent across separate application instances sharing the same database.
+- Only leads from the current IST calendar day are counted, including under UTC.
+- The counter resets at midnight IST without requiring a new lead submission.
+
+### Verification
+All 10 tests passed under `TZ=UTC`:
+- 4 existing lead tests.
+- 3 digest regression tests.
+- 3 new statistics regression tests.
+
+All three new regression tests failed before the fix and passed after implementation.
