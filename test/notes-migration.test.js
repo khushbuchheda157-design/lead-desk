@@ -55,9 +55,9 @@ test('migration 004 backfills NULL note content from body without overwriting ex
         .lastInsertRowid,
     );
 
-    // Run pending migrations from the real migrations directory (must apply 004).
+    // Run pending migrations from the real migrations directory (must include 004).
     const ran = migrate(db);
-    assert.deepEqual(ran, ['004_backfill_notes_content.sql']);
+    assert.ok(ran.includes('004_backfill_notes_content.sql'));
 
     const applied = db.prepare('SELECT name FROM schema_migrations ORDER BY name').all().map((r) => r.name);
     assert.ok(applied.includes('004_backfill_notes_content.sql'));

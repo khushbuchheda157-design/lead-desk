@@ -148,3 +148,24 @@ The API reads `notes.content`, while the original note text remained intact in `
 **Regression tests:** Added `test/notes-migration.test.js` to reproduce the original migration issue, verify recovery, preserve existing content, check API responses, verify migration tracking and idempotency, and ensure newly seeded notes populate both columns.
 
 **Verification:** Both new tests passed. The complete test set passed: 21 tests, 0 failures. The regression tests failed before the fix and passed after it.
+
+## Bug 6: Duplicate leads and duplicate thank-you messages
+
+**Symptom:** Some users received multiple thank-you emails and duplicate lead entries after submitting an enquiry, particularly on slow mobile connections.
+
+**Investigation:** The frontend generated a submission UUID but did not prevent repeated submissions while a request was in progress. The backend did not check or enforce uniqueness of `submission_id`. It sent the thank-you email before inserting the lead, allowing concurrent requests to send duplicate emails and create duplicate leads.
+
+**Root cause:** The database had no unique constraint on `submission_id`, and the backend had no idempotency handling. Multiple concurrent requests using the same submission ID could all succeed.
+
+**Fix:**
+- Added migration `005_unique_submission_id.sql` with a partial unique index on non-null `submission_id` values.
+- Updated `POST /api/leads` to insert the lead before sending the email.
+- On a unique constraint violation, the API returns the existing lead ID with HTTP 200 and does not send another email.
+- Added frontend submission state and an in-flight `useRef` guard.
+- Preserved the submission ID after failed requests so retries reuse the same idempotency key.
+
+**Regression tests:** Added `test/idempotency.test.js` covering sequential duplicates, concurrent duplicates, multiple app instances sharing a database, distinct submission IDs, missing/blank IDs, and migration tracking.
+
+**Verification:** Five regression tests failed before the fix. After implementation, the complete test set passed: 27 tests, 0 failures. The frontend production build also succeeded.
+
+**Limitation:** The lead insert and external email delivery are not one atomic operation. A crash after the database insert but before email delivery can leave a lead without a thank-you email. A transactional outbox worker and provider-side idempotency would be needed for stronger delivery guarantees.
