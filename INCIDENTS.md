@@ -131,3 +131,20 @@ Added `test/access.test.js` to verify:
 Before the fix, 3 authorization tests failed.
 
 After the fix, all 19 tests passed under `TZ=UTC`, including all six authorization tests.
+
+## Bug 5: Existing lead notes appeared empty after database migration
+
+**Symptom:** After the latest database migration, existing notes appeared empty on lead detail pages, although their authors and timestamps were still visible.
+
+**Investigation:** Migration `003_notes_content.sql` introduced a new `content` column and attempted to copy existing note text from `body`. However, its UPDATE statement used `WHERE content IS NOT NULL`. Since the new column was NULL for all existing rows, no records were updated. The migration was nevertheless recorded as successfully applied.
+
+The API reads `notes.content`, while the original note text remained intact in `notes.body`. Inspection of the local database confirmed that all 399 existing notes were recoverable.
+
+**Fix:**
+- Added forward migration `004_backfill_notes_content.sql` to copy `body` into `content` wherever `content IS NULL AND body IS NOT NULL`.
+- Preserved migrations 001–003.
+- Updated `server/seed.js` to populate both `body` and `content` for newly seeded notes.
+
+**Regression tests:** Added `test/notes-migration.test.js` to reproduce the original migration issue, verify recovery, preserve existing content, check API responses, verify migration tracking and idempotency, and ensure newly seeded notes populate both columns.
+
+**Verification:** Both new tests passed. The complete test set passed: 21 tests, 0 failures. The regression tests failed before the fix and passed after it.
